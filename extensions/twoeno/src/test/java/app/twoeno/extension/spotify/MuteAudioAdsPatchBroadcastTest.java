@@ -3,6 +3,7 @@ package app.twoeno.extension.spotify;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
 
@@ -106,6 +107,42 @@ public class MuteAudioAdsPatchBroadcastTest {
         assertTrue(readBoolean(patch, "isAdPlaying"));
     }
 
+    @Test
+    @Config(sdk = 33)
+    public void noSender_broadcastOnApi33_isIgnored() throws Exception {
+        MuteAudioAdsPatch patch = initialize();
+        dispatch(
+                new Intent("com.spotify.music.metadatachanged")
+                        .putExtra("id", "spotify:ad"),
+                patch
+        );
+
+        assertFalse(readBoolean(patch, "isAdPlaying"));
+        assertFalse(readBoolean(patch, "isMuted"));
+    }
+
+    @Test
+    @Config(sdk = 33)
+    public void registrationFlags_api33_exported() throws Exception {
+        initialize();
+
+        assertTrue(
+                "receiver must be registered as RECEIVER_EXPORTED on API 33+",
+                (receiverFlags() & Context.RECEIVER_EXPORTED) != 0
+        );
+    }
+
+    @Test
+    @Config(sdk = 28)
+    public void registrationFlags_api28_notExported() throws Exception {
+        initialize();
+
+        assertFalse(
+                "receiver must not be exported on API levels below 33",
+                (receiverFlags() & Context.RECEIVER_EXPORTED) != 0
+        );
+    }
+
     private static MuteAudioAdsPatch initialize() throws Exception {
         MuteAudioAdsPatch.initialize(RuntimeEnvironment.getApplication());
         Field instanceField = MuteAudioAdsPatch.class.getDeclaredField("instance");
@@ -120,6 +157,16 @@ public class MuteAudioAdsPatchBroadcastTest {
                 wrapper.broadcastReceiver.onReceive(RuntimeEnvironment.getApplication(), intent);
                 Shadows.shadowOf(Looper.getMainLooper()).idle();
                 return;
+            }
+        }
+        throw new AssertionError("MuteAudioAdsPatch broadcast receiver was not registered");
+    }
+
+    private static int receiverFlags() {
+        for (ShadowApplication.Wrapper wrapper
+                : Shadows.shadowOf(RuntimeEnvironment.getApplication()).getRegisteredReceivers()) {
+            if (wrapper.intentFilter.hasAction("com.spotify.music.metadatachanged")) {
+                return wrapper.flags;
             }
         }
         throw new AssertionError("MuteAudioAdsPatch broadcast receiver was not registered");

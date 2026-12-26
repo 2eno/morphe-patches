@@ -11,9 +11,9 @@ android {
 dependencies {
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
-    testImplementation("junit:junit:4.13.2")
-    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.14.4")
-    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation(libs.junit4)
+    testRuntimeOnly(libs.junit.vintage.engine)
+    testImplementation(libs.robolectric)
 }
 
 tasks.withType<Test>().configureEach {

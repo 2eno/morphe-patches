@@ -6,6 +6,9 @@ on:
 jobs:
   compile:
     name: Verify project compiles
+    permissions:
+      contents: read
+      packages: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

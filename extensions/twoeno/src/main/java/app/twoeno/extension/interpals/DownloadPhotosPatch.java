@@ -33,7 +33,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.net.HttpURLConnection;
-import java.net.URL;
+import java.net.URI;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
@@ -57,6 +57,7 @@ public final class DownloadPhotosPatch {
     private static final int ITEM_MORE = 2;
     private static final long TAP_DURATION_MS = 60;
     private static final String DIRECTORY = "InterPals";
+    private static final int FILE_NAME_BASE_MAX_LENGTH = 64;
 
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -376,7 +377,7 @@ public final class DownloadPhotosPatch {
     }
 
     private static void save(Context context, Source source) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(source.url).openConnection();
+        HttpURLConnection connection = (HttpURLConnection) URI.create(source.url).toURL().openConnection();
         try {
             connection.setConnectTimeout(15_000);
             connection.setReadTimeout(30_000);
@@ -440,16 +441,42 @@ public final class DownloadPhotosPatch {
     }
 
     private static String fileName(Uri uri, String mimeType) {
-        String name = uri.getLastPathSegment();
-        if (name != null) {
-            name = name.substring(name.lastIndexOf('/') + 1);
-            int extension = name.lastIndexOf('.');
-            if (extension >= 0) name = name.substring(0, extension);
-        }
-        if (name == null || name.trim().isEmpty()) name = "photo";
+        String name = sanitizeFileNameBase(uri.getLastPathSegment());
         String extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType);
         if (extension == null) extension = "jpg";
         return "interpals_" + name + "_" + System.currentTimeMillis() + "." + extension;
+    }
+
+    /**
+     * Derives a safe file-name base from the decoded last URL path segment.
+     * <p>
+     * Keeps only [A-Za-z0-9._-], so slashes or control characters cannot create
+     * sub-paths or invalid {@code DISPLAY_NAME} values. The extension of the
+     * segment is dropped, the result is capped and empty results fall back
+     * to {@code "photo"}.
+     */
+    static String sanitizeFileNameBase(String segment) {
+        if (segment == null) return "photo";
+        StringBuilder kept = new StringBuilder();
+        for (int i = 0; i < segment.length(); i++) {
+            char c = segment.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || c == '.' || c == '_' || c == '-') {
+                kept.append(c);
+            }
+        }
+        int dot = kept.lastIndexOf(".");
+        if (dot >= 0) kept.delete(dot, kept.length());
+        if (kept.length() > FILE_NAME_BASE_MAX_LENGTH) kept.delete(FILE_NAME_BASE_MAX_LENGTH, kept.length());
+        boolean meaningful = false;
+        for (int i = 0; i < kept.length(); i++) {
+            if (kept.charAt(i) != '.') {
+                meaningful = true;
+                break;
+            }
+        }
+        if (!meaningful) return "photo";
+        return kept.toString();
     }
 
     private static void toast(Context context, String text) {

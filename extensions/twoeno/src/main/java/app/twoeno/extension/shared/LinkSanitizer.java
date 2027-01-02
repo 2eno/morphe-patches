@@ -12,6 +12,8 @@ import java.util.regex.Pattern;
  */
 public final class LinkSanitizer {
     private static final Pattern URL = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
+    // Sentence punctuation that \S+ swallows at the end of a url in flowing text.
+    private static final String TRAILING_PUNCTUATION = ".,;:!?)]}'\"";
 
     private final String[] exactNames;
     private final String[] prefixes;
@@ -80,6 +82,7 @@ public final class LinkSanitizer {
 
     /**
      * Sanitizes every http(s) URL found in a text, such as a share message.
+     * Sentence punctuation directly after a url (for example "." or ")") is kept.
      */
     public String sanitizeText(String text) {
         if (text == null || text.indexOf("://") < 0) return text;
@@ -87,7 +90,13 @@ public final class LinkSanitizer {
         Matcher matcher = URL.matcher(text);
         StringBuffer result = new StringBuffer(text.length());
         while (matcher.find()) {
-            matcher.appendReplacement(result, Matcher.quoteReplacement(sanitizeUrl(matcher.group())));
+            // The url pattern also matches the punctuation that ends the sentence.
+            // Cut it off so the sanitizer cannot swallow it, and keep it in the text.
+            int end = matcher.end();
+            while (end > matcher.start() && TRAILING_PUNCTUATION.indexOf(text.charAt(end - 1)) >= 0) end--;
+            String suffix = text.substring(end, matcher.end());
+            String url = text.substring(matcher.start(), end);
+            matcher.appendReplacement(result, Matcher.quoteReplacement(sanitizeUrl(url) + suffix));
         }
         matcher.appendTail(result);
         return result.toString();

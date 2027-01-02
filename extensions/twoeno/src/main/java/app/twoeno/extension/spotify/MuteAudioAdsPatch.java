@@ -9,6 +9,7 @@ import android.content.IntentFilter;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
+import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -165,6 +166,21 @@ public final class MuteAudioAdsPatch {
         }
     }
 
+    /**
+     * Checks whether a broadcast with the given calling UID comes from Spotify.
+     * {@code Binder.getCallingUid()} is only called at the dispatch site, so this
+     * stays unit-testable.
+     */
+    static boolean isFromSpotify(Context context, int callingUid) {
+        if (callingUid < 0) return false;
+        String[] packages = context.getPackageManager().getPackagesForUid(callingUid);
+        if (packages == null) return false;
+        for (String packageName : packages) {
+            if (SPOTIFY_PACKAGE.equals(packageName)) return true;
+        }
+        return false;
+    }
+
     @SuppressLint({"UnspecifiedRegisterReceiverFlag", "WrongConstant"})
     private void registerReceiver(Context context) {
         try {
@@ -176,8 +192,10 @@ public final class MuteAudioAdsPatch {
                 @Override
                 public void onReceive(Context context, Intent intent) {
                     // The receiver is exported on API 33+, so any app can send these
-                    // broadcasts. Ignore everything that does not come from Spotify.
-                    if (Build.VERSION.SDK_INT >= 33 && !SPOTIFY_PACKAGE.equals(intent.getPackage())) {
+                    // broadcasts. Intent.getPackage() only carries the target the sender
+                    // set, which any app can forge, so the real sender is checked via
+                    // the calling UID instead.
+                    if (Build.VERSION.SDK_INT >= 33 && !isFromSpotify(context, Binder.getCallingUid())) {
                         return;
                     }
                     String action = intent.getAction();

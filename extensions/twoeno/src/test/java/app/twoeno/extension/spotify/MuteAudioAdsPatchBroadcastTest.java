@@ -15,6 +15,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowApplication;
+import org.robolectric.shadows.ShadowBinder;
 
 import java.lang.reflect.Field;
 
@@ -22,22 +23,30 @@ import java.lang.reflect.Field;
  * Tests the sender check of the exported Spotify broadcast receiver.
  * <p>
  * On API 33+ the receiver is registered as {@code RECEIVER_EXPORTED}, so any app can
- * send the Spotify broadcast actions. Everything that does not come from
- * {@code com.spotify.music} must be ignored; on older API levels the receiver is
- * not exported and the previous behavior is kept.
+ * send the Spotify broadcast actions. The sender is identified by its calling UID,
+ * not by {@code Intent.getPackage()} (which any app can forge); everything that does
+ * not come from {@code com.spotify.music} must be ignored. On older API levels the
+ * receiver is not exported and the previous behavior is kept.
  */
 @RunWith(RobolectricTestRunner.class)
 public class MuteAudioAdsPatchBroadcastTest {
 
+    private static final String SPOTIFY_PACKAGE = "com.spotify.music";
+    private static final String SPOOFER_PACKAGE = "com.evil.app";
+    private static final int SPOTIFY_UID = 1010;
+    private static final int SPOOFER_UID = 1011;
+
     @Before
     public void resetPatchInstance() throws Exception {
         setInstance(null);
+        ShadowBinder.reset();
     }
 
     @Test
     @Config(sdk = 33)
     public void spoofedMetadataChanged_isIgnored() throws Exception {
         MuteAudioAdsPatch patch = initialize();
+        pretendToBeSpoofingApp();
         dispatch(
                 new Intent("com.spotify.music.metadatachanged")
                         .putExtra("id", "spotify:ad")
@@ -53,6 +62,7 @@ public class MuteAudioAdsPatchBroadcastTest {
     @Config(sdk = 33)
     public void spoofedPlaybackStateChanged_isIgnored() throws Exception {
         MuteAudioAdsPatch patch = initialize();
+        pretendToBeSpoofingApp();
         writeBoolean(patch, "isMuted", true);
         dispatch(
                 new Intent("com.spotify.music.playbackstatechanged")
@@ -68,6 +78,7 @@ public class MuteAudioAdsPatchBroadcastTest {
     @Config(sdk = 33)
     public void spotifyMetadataChanged_mutes() throws Exception {
         MuteAudioAdsPatch patch = initialize();
+        pretendToBeSpotify();
         dispatch(
                 new Intent("com.spotify.music.metadatachanged")
                         .putExtra("id", "spotify:ad")
@@ -83,6 +94,7 @@ public class MuteAudioAdsPatchBroadcastTest {
     @Config(sdk = 33)
     public void spotifyPlaybackStateChanged_unmutes() throws Exception {
         MuteAudioAdsPatch patch = initialize();
+        pretendToBeSpotify();
         writeBoolean(patch, "isMuted", true);
         dispatch(
                 new Intent("com.spotify.music.playbackstatechanged")
@@ -105,6 +117,22 @@ public class MuteAudioAdsPatchBroadcastTest {
         );
 
         assertTrue(readBoolean(patch, "isAdPlaying"));
+    }
+
+    @Test
+    @Config(sdk = 33)
+    public void spoofedSpotifyTarget_isIgnored() throws Exception {
+        MuteAudioAdsPatch patch = initialize();
+        pretendToBeSpoofingApp();
+        dispatch(
+                new Intent("com.spotify.music.metadatachanged")
+                        .putExtra("id", "spotify:ad")
+                        .setPackage("com.spotify.music"),
+                patch
+        );
+
+        assertFalse(readBoolean(patch, "isAdPlaying"));
+        assertFalse(readBoolean(patch, "isMuted"));
     }
 
     @Test
@@ -148,6 +176,18 @@ public class MuteAudioAdsPatchBroadcastTest {
         Field instanceField = MuteAudioAdsPatch.class.getDeclaredField("instance");
         instanceField.setAccessible(true);
         return (MuteAudioAdsPatch) instanceField.get(null);
+    }
+
+    private static void pretendToBeSpotify() {
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
+                .setPackagesForUid(SPOTIFY_UID, SPOTIFY_PACKAGE);
+        ShadowBinder.setCallingUid(SPOTIFY_UID);
+    }
+
+    private static void pretendToBeSpoofingApp() {
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().getPackageManager())
+                .setPackagesForUid(SPOOFER_UID, SPOOFER_PACKAGE);
+        ShadowBinder.setCallingUid(SPOOFER_UID);
     }
 
     private static void dispatch(Intent intent, MuteAudioAdsPatch patch) {

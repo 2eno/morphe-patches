@@ -25,4 +25,24 @@ class LinkSanitizerTest {
         assertEquals("https://example.com/?id=1",
                 sanitizer.sanitizeUrl("https://example.com/?utm_source=x&id=1"));
     }
+
+    @Test
+    void keepsTheSentencePunctuationAfterASanitizedUrlInText() {
+        LinkSanitizer spotify = new LinkSanitizer("si");
+        assertEquals("Hör zu: https://open.spotify.com/playlist/xyz.",
+                spotify.sanitizeText("Hör zu: https://open.spotify.com/playlist/xyz?si=abc."));
+    }
+
+    @Test
+    void keepsTheClosingQuoteAfterASanitizedUrlInText() {
+        LinkSanitizer spotify = new LinkSanitizer("si");
+        assertEquals("Hör zu: \"https://open.spotify.com/playlist/xyz.\"",
+                spotify.sanitizeText("Hör zu: \"https://open.spotify.com/playlist/xyz?si=abc.\""));
+    }
+
+    @Test
+    void keepsTheSentencePunctuationWhenOtherQueryParametersRemain() {
+        assertEquals("Link: https://example.com/?id=1.",
+                sanitizer.sanitizeText("Link: https://example.com/?utm_source=x&id=1."));
+    }
 }
